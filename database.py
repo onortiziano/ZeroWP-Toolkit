@@ -13,10 +13,8 @@ def get_connection():
 def calculate_auth_token(username, app_password):
     """
     Calcola la stringa di autenticazione Base64 richiesta da WordPress.
-    Formato: base64(username:app_password)
     """
     auth_str = f"{username}:{app_password}"
-    # Convertiamo la stringa in bytes, poi in base64, e infine di nuovo in stringa UTF-8
     encoded_bytes = base64.b64encode(auth_str.encode('utf-8'))
     return encoded_bytes.decode('utf-8')
 
@@ -24,10 +22,11 @@ def init_db():
     """Inizializza il database creando le tabelle necessarie."""
     with get_connection() as conn:
         cursor = conn.cursor()
-        # Tabella utenti per credenziali WordPress
+        # Tabella siti per credenziali WordPress
         cursor.execute("""
-            CREATE TABLE IF NOT EXISTS users (
+            CREATE TABLE IF NOT EXISTS sites (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                site_name TEXT NOT NULL UNIQUE,
                 username TEXT NOT NULL,
                 app_password TEXT NOT NULL,
                 blog_url TEXT NOT NULL,
@@ -37,51 +36,56 @@ def init_db():
         """)
         conn.commit()
 
-def save_user_credentials(username, app_password, blog_url, auth_token=None):
+def save_site(site_name, username, app_password, blog_url):
     """
-    Salva o aggiorna le credenziali dell'utente.
-    Se auth_token non è fornito, viene calcolato automaticamente.
+    Salva o aggiorna le credenziali di un sito specifico.
     """
-    if auth_token is None:
-        auth_token = calculate_auth_token(username, app_password)
-
+    auth_token = calculate_auth_token(username, app_password)
+    
     with get_connection() as conn:
         cursor = conn.cursor()
-        # Controlliamo se l'utente esiste già (assumendo un solo utente per l'app)
-        cursor.execute("SELECT id FROM users LIMIT 1")
-        row = cursor.fetchone()
-        
-        if row:
-            user_id = row[0]
-            cursor.execute(
-                "UPDATE users SET username=?, app_password=?, blog_url=?, auth_token=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
-                (username, app_password, blog_url, auth_token, user_id)
-            )
-        else:
-            cursor.execute(
-                "INSERT INTO users (username, app_password, blog_url, auth_token) VALUES (?, ?, ?, ?)",
-                (username, app_password, blog_url, auth_token)
-            )
+        cursor.execute("""
+            INSERT INTO sites (site_name, username, app_password, blog_url, auth_token) 
+            VALUES (?, ?, ?, ?, ?) 
+            ON CONFLICT(site_name) DO UPDATE SET 
+                username=excluded.username, 
+                app_password=excluded.app_password, 
+                blog_url=excluded.blog_url, 
+                auth_token=excluded.auth_token, 
+                updated_at=CURRENT_TIMESTAMP
+        """, (site_name, username, app_password, blog_url, auth_token))
         conn.commit()
 
-def get_user_credentials():
-    """Recupera le credenziali dell'utente attivo."""
+def get_all_sites():
+    """
+    Recupera l'elenco di tutti i siti salvati.
+    """
     with get_connection() as conn:
         conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
-        cursor.execute("SELECT * FROM users LIMIT 1")
+        cursor.execute("SELECT id, site_name FROM sites")
+        return cursor.fetchall()
+
+def get_site_credentials(site_id):
+    """
+    Recupera le credenziali di un sito specifico tramite ID.
+    """
+    with get_connection() as conn:
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM sites WHERE id = ?", (site_id,))
         return cursor.fetchone()
 
-def delete_user_credentials():
+def delete_site(site_id):
     """
-    Elimina le credenziali dell'utente dal database.
+    Elimina un sito specifico dal database.
     """
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("DELETE FROM users")
+        cursor.execute("DELETE FROM sites WHERE id = ?", (site_id,))
         conn.commit()
         return cursor.rowcount
 
 if __name__ == "__main__":
     init_db()
-    print("Database inizializzato con successo.")
+    print("Database multi-sito inizializzato con successo.")
