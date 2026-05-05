@@ -47,9 +47,8 @@ with tab_editor:
             
             # Iniezione credenziali per l'upload immagini
             creds = database.get_site_credentials(selected_site_id)
-            editor_html = editor_html.replace("{{WP_URL}}", creds['site_url'])
-            editor_html = editor_html.replace("{{WP_USER}}", creds['user'])
-            editor_html = editor_html.replace("{{WP_PASS}}", creds['app_pass'])
+            editor_html = editor_html.replace("{{WP_URL}}", creds['blog_url'])
+            editor_html = editor_html.replace("{{WP_AUTH_TOKEN}}", creds['auth_token'])
             
             components.html(editor_html, height=500)
         else:
