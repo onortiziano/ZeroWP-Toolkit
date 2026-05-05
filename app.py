@@ -1,6 +1,8 @@
 import streamlit as st
+import streamlit.components.v1 as components
 import database
 from wp_client import WordPressClient
+import os
 
 # Configurazione Pagina
 st.set_page_config(page_title="ZeroWP-Toolkit", page_icon="🦀", layout="centered")
@@ -29,14 +31,37 @@ with tab_editor:
         selected_site_name = st.selectbox("Seleziona il sito di destinazione", options=list(site_options.keys()))
         selected_site_id = site_options[selected_site_name]
         
-        # Campi Articolo
+        # Titolo
         title = st.text_input("Titolo dell'articolo", placeholder="Inserisci un titolo accattivante...")
-        content = st.text_area("Contenuto (HTML/Testo)", placeholder="Scrivi qui il tuo articolo...", height=300)
+        
+        # --- INTEGRAZIONE TIPTAP ---
+        st.subheader("🎨 Editor Visuale")
+        st.info("Scrivi qui il tuo articolo, usa i tasti per formattare, poi clicca **'📋 Copia HTML'** e incollalo nel campo sottostante.")
+        
+        # Caricamento file HTML dell'editor
+        current_dir = os.path.dirname(os.path.abspath(__file__))
+        editor_path = os.path.join(current_dir, "tiptap_editor.html")
+        if os.path.exists(editor_path):
+            with open(editor_path, "r", encoding="utf-8") as f:
+                editor_html = f.read()
+            
+            # Iniezione credenziali per l'upload immagini
+            creds = database.get_site_credentials(selected_site_id)
+            editor_html = editor_html.replace("{{WP_URL}}", creds['site_url'])
+            editor_html = editor_html.replace("{{WP_USER}}", creds['user'])
+            editor_html = editor_html.replace("{{WP_PASS}}", creds['app_pass'])
+            
+            components.html(editor_html, height=500)
+        else:
+            st.error("Errore: File dell'editor non trovato.")
+
+        # Campo Contenuto (dove l'utente incolla l'HTML di Tiptap)
+        content = st.text_area("Contenuto finale (Incolla l'HTML di Tiptap qui)", placeholder="Incolla qui l'HTML generato dall'editor...", height=200)
         
         # Metadati in un expander
         with st.expander("⚙️ Impostazioni Avanzate"):
             status = st.selectbox("Stato del post", options=["publish", "draft", "pending"], 
-                                   format_func=lambda x: {"publish": "Pubblicato", "draft": "Bozza", "pending": "In attesa"}[x])
+                                    format_func=lambda x: {"publish": "Pubblicato", "draft": "Bozza", "pending": "In attesa"}[x])
             st.info("Al momento supportiamo Titolo, Contenuto e Stato. Altre opzioni in arrivo!")
 
         # Pulsante Pubblica

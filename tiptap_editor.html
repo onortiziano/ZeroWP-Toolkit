@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tiptap Editor for ZeroWP</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tiptap/standalone"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: transparent;
+        }
+        #editor-container {
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 10px;
+            min-height: 300px;
+            background: white;
+            color: black;
+        }
+        .menu-bar {
+            display: flex;
+            gap: 5px;
+            margin-bottom: 10px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+        .menu-bar button {
+            padding: 5px 10px;
+            cursor: pointer;
+            background: #f0f0f0;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-size: 12px;
+        }
+        .menu-bar button:hover {
+            background: #e0e0e0;
+        }
+        .copy-btn {
+            margin-left: auto;
+            background: #4CAF50 !important;
+            color: white !important;
+            font-weight: bold !important;
+        }
+        .ProseMirror {
+            outline: none;
+            min-height: 250px;
+        }
+        .ProseMirror p {
+            margin: 0 0 1em 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="menu-bar">
+        <button onclick="editor.chain().focus().toggleBold().run()"><b>B</b></button>
+        <button onclick="editor.chain().focus().toggleItalic().run()"><i>I</i></button>
+        <button onclick="editor.chain().focus().toggleHeading({ level: 2 }).run()">H2</button>
+        <button onclick="editor.chain().focus().toggleBulletList().run()">• List</button>
+        <button onclick="editor.chain().focus().setParagraph().run()">P</button>
+        <button class="copy-btn" onclick="copyHTML()">📋 Copia HTML</button>
+    </div>
+    <div id="editor-container"></div>
+
+    <script>
+        const { Editor } = Tiptap;
+        const StarterKit = Tiptap.StarterKit;
+
+        const editor = new Editor({
+            element: document.querySelector('#editor-container'),
+            extensions: [StarterKit],
+            content: '',
+        });
+
+        async function copyHTML() {
+            const html = editor.getHTML();
+            try {
+                await navigator.clipboard.writeText(html);
+                alert('HTML copiato negli appunti! Ora incollalo nel campo Contenuto di Streamlit.');
+            } catch (err) {
+                console.error('Errore durante la copia: ', err);
+                alert('Errore nella copia. Prova a selezionare il testo manualmente.');
+            }
+        }
+
+        window.addEventListener('message', (event) => {
+            if (event.data.type === 'set_content') {
+                editor.commands.setContent(event.data.content);
+            }
+        });
+    </script>
+</body>
+</html>

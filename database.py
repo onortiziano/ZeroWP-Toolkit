@@ -34,6 +34,14 @@ def init_db():
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
+        # Tabella bozze per l'editor Tiptap
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS drafts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                content TEXT,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
         conn.commit()
 
 def save_site(site_name, username, app_password, blog_url):
@@ -85,6 +93,26 @@ def delete_site(site_id):
         cursor.execute("DELETE FROM sites WHERE id = ?", (site_id,))
         conn.commit()
         return cursor.rowcount
+
+def save_draft(content):
+    """
+    Salva il contenuto di una bozza nel database.
+    """
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("INSERT INTO drafts (content) VALUES (?)", (content,))
+        conn.commit()
+        return cursor.lastrowid
+
+def get_latest_draft():
+    """
+    Recupera l'ultima bozza salvata.
+    """
+    with get_connection() as conn:
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+        cursor.execute("SELECT content FROM drafts ORDER BY updated_at DESC LIMIT 1")
+        return cursor.fetchone()
 
 if __name__ == "__main__":
     init_db()
