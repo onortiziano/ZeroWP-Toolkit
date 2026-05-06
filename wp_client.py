@@ -74,11 +74,12 @@ class WordPressClient:
                 data = response.json()
                 return {'id': data['id'], 'name': data['name']}
             elif response.status_code == 400:
-                # La categoria potrebbe già esistere, cerchiamola
-                existing = self.get_categories()
-                for c in existing:
-                    if c['name'].lower() == category_name.lower():
-                        return c
+                # La categoria potrebbe già esistere. Cerchiamola usando il parametro search
+                search_res = self._api_get('categories', params={'search': category_name})
+                if isinstance(search_res, list):
+                    for c in search_res:
+                        if c['name'].lower() == category_name.lower():
+                            return c
                 return {'error': True, 'message': response.text}
             else:
                 return {'error': True, 'message': response.text}
@@ -108,6 +109,8 @@ class WordPressClient:
                 new_cat = self.create_category(name)
                 if 'id' in new_cat:
                     cat_ids.append(new_cat['id'])
+                    # Aggiunge alla mappa per evitare doppi tentativi di creazione se l'utente duplica i nomi
+                    existing_map[lower_name] = new_cat['id'] 
         
         return cat_ids
 
@@ -141,11 +144,12 @@ class WordPressClient:
                 data = response.json()
                 return {'id': data['id'], 'name': data['name']}
             elif response.status_code == 400:
-                # Il tag potrebbe già esistere, cerchiamolo
-                existing = self.get_tags()
-                for t in existing:
-                    if t['name'].lower() == tag_name.lower():
-                        return t
+                # Il tag potrebbe già esistere. Cerchiamolo usando il parametro search
+                search_res = self._api_get('tags', params={'search': tag_name})
+                if isinstance(search_res, list):
+                    for t in search_res:
+                        if t['name'].lower() == tag_name.lower():
+                            return t
                 return {'error': True, 'message': response.text}
             else:
                 return {'error': True, 'message': response.text}
@@ -176,6 +180,8 @@ class WordPressClient:
                 new_tag = self.create_tag(name)
                 if 'id' in new_tag:
                     tag_ids.append(new_tag['id'])
+                    # Aggiunge alla mappa per evitare doppi tentativi
+                    existing_map[lower_name] = new_tag['id'] 
         
         return tag_ids
 
