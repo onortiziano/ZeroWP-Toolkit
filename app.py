@@ -1,8 +1,7 @@
 import streamlit as st
-import streamlit.components.v1 as components
 import database
 from wp_client import WordPressClient
-import os
+from components.quill_editor import quill_editor
 
 # Configurazione Pagina
 st.set_page_config(page_title="ZeroWP-Toolkit", page_icon="🦀", layout="centered")
@@ -34,34 +33,103 @@ with tab_editor:
         # Titolo
         title = st.text_input("Titolo dell'articolo", placeholder="Inserisci un titolo accattivante...")
         
-        # --- INTEGRAZIONE TIPTAP ---
-        st.subheader("🎨 Editor Visuale")
-        st.info("Scrivi qui il tuo articolo, usa i tasti per formattare, poi clicca **'📋 Copia HTML'** e incollalo nel campo sottostante.")
+        # --- EDITOR CON SWITCH VISUALE/HTML ---
+        st.subheader("🎨 Contenuto Articolo")
+        st.caption("Usa il toggle **Visuale / HTML** nell'editor per switchare modalità. Il contenuto viene inviato automaticamente.")
         
-        # Caricamento file HTML dell'editor
-        current_dir = os.path.dirname(os.path.abspath(__file__))
-        editor_path = os.path.join(current_dir, "tiptap_editor.html")
-        if os.path.exists(editor_path):
-            with open(editor_path, "r", encoding="utf-8") as f:
-                editor_html = f.read()
-            
-            # Iniezione credenziali per l'upload immagini
-            creds = database.get_site_credentials(selected_site_id)
-            editor_html = editor_html.replace("{{WP_URL}}", creds['blog_url'])
-            editor_html = editor_html.replace("{{WP_AUTH_TOKEN}}", creds['auth_token'])
-            
-            components.html(editor_html, height=500)
-        else:
-            st.error("Errore: File dell'editor non trovato.")
-
-        # Campo Contenuto (dove l'utente incolla l'HTML di Tiptap)
-        content = st.text_area("Contenuto finale (Incolla l'HTML di Tiptap qui)", placeholder="Incolla qui l'HTML generato dall'editor...", height=200)
+        # Il custom component ritorna direttamente l'HTML come stringa Python
+        content = quill_editor(
+            placeholder="Scrivi il tuo articolo qui...",
+            height=450,
+            key="article_editor"
+        )
         
         # Metadati in un expander
         with st.expander("⚙️ Impostazioni Avanzate"):
+            # --- Stato del post ---
             status = st.selectbox("Stato del post", options=["publish", "draft", "pending"], 
                                     format_func=lambda x: {"publish": "Pubblicato", "draft": "Bozza", "pending": "In attesa"}[x])
-            st.info("Al momento supportiamo Titolo, Contenuto e Stato. Altre opzioni in arrivo!")
+            
+            st.divider()
+            
+            # --- Slug (URL) ---
+            slug = st.text_input(
+                "🔗 Slug URL", 
+                placeholder="es. il-mio-articolo-fantastico",
+                help="Il permalink dell'articolo. Se lasciato vuoto, WordPress lo genererà dal titolo."
+            )
+            
+            st.divider()
+            
+            # --- Categorie (recuperate dal sito WP + creazione nuove) ---
+            st.markdown("**📂 Categorie**")
+            
+            # Recupero credenziali per le API
+            creds = database.get_site_credentials(selected_site_id)
+            wp_categories = []
+            wp_tags_existing = []
+            
+            if creds:
+                client_preview = WordPressClient(creds)
+                
+                # Fetch categorie
+                try:
+                    wp_categories = client_preview.get_categories()
+                except Exception:
+                    wp_categories = []
+                
+                # Fetch tag esistenti
+                try:
+                    wp_tags_existing = client_preview.get_tags()
+                except Exception:
+                    wp_tags_existing = []
+            
+            if wp_categories:
+                cat_options = {cat['name']: cat['id'] for cat in wp_categories}
+                selected_cats = st.multiselect(
+                    "Seleziona categorie esistenti",
+                    options=list(cat_options.keys()),
+                    help="Seleziona una o più categorie esistenti."
+                )
+                selected_cat_ids = [cat_options[name] for name in selected_cats]
+            else:
+                st.caption("ℹ️ Nessuna categoria trovata sul sito (o sito non raggiungibile).")
+                selected_cat_ids = []
+            
+            new_cats_input = st.text_input(
+                "➕ Crea nuove categorie",
+                placeholder="categoria1, categoria2",
+                help="Separa le nuove categorie con la virgola. Verranno create automaticamente su WordPress."
+            )
+            
+            st.divider()
+            
+            # --- Tag ---
+            st.markdown("**🏷️ Tag**")
+            
+            # Mostra tag esistenti come suggerimento
+            if wp_tags_existing:
+                tag_names_str = ", ".join([t['name'] for t in wp_tags_existing[:20]])
+                st.caption(f"Tag esistenti: _{tag_names_str}_")
+            
+            tags_input = st.text_input(
+                "Inserisci i tag",
+                placeholder="tag1, tag2, tag3",
+                help="Separa i tag con la virgola. I tag inesistenti verranno creati automaticamente."
+            )
+            
+            st.divider()
+            
+            # --- Immagine in Evidenza ---
+            st.markdown("**🖼️ Immagine in Evidenza**")
+            featured_image = st.file_uploader(
+                "Carica l'immagine in evidenza",
+                type=["jpg", "jpeg", "png", "gif", "webp"],
+                help="L'immagine verrà caricata su WordPress come media e impostata come featured image."
+            )
+            
+            if featured_image:
+                st.image(featured_image, caption=f"📷 {featured_image.name}", use_container_width=True)
 
         # Pulsante Pubblica
         if st.button("🚀 Pubblica Articolo", use_container_width=True):
@@ -72,16 +140,58 @@ with tab_editor:
                     try:
                         # Recupero credenziali del sito scelto
                         creds = database.get_site_credentials(selected_site_id)
-                        client = WordPressClient(creds)
-                        
-                        # Invio post
-                        result = client.create_post(title, content, status=status)
-                        
-                        if 'error' not in result:
-                            st.success(f"✅ Articolo pubblicato con successo! ID: {result['id']}")
-                            st.balloons()
+                        if not creds:
+                            st.error("❌ Credenziali non trovate per il sito selezionato. Riconfiguralo nella tab 'Gestione Siti'.")
                         else:
-                            st.error(f"❌ Errore WordPress: {result.get('message', 'Errore sconosciuto')}")
+                            client = WordPressClient(creds)
+                            
+                            # Resolve categorie (crea quelle nuove)
+                            if new_cats_input:
+                                new_cat_names = [c.strip() for c in new_cats_input.split(',') if c.strip()]
+                                with st.spinner("Creazione categorie..."):
+                                    new_cat_ids = client.resolve_categories(new_cat_names)
+                                    selected_cat_ids.extend(new_cat_ids)
+                            
+                            # Resolve tag (crea quelli nuovi automaticamente)
+                            tag_ids = []
+                            if tags_input:
+                                tag_names = [t.strip() for t in tags_input.split(',') if t.strip()]
+                                with st.spinner("Creazione tag..."):
+                                    tag_ids = client.resolve_tags(tag_names)
+                            
+                            # Upload immagine in evidenza
+                            featured_media_id = None
+                            if featured_image:
+                                with st.spinner(f"Upload immagine: {featured_image.name}..."):
+                                    media_result = client.upload_media(
+                                        featured_image.getvalue(),
+                                        featured_image.name
+                                    )
+                                    if 'error' in media_result:
+                                        st.warning(f"⚠️ Upload immagine fallito: {media_result.get('message', 'Errore')}")
+                                    else:
+                                        featured_media_id = media_result['id']
+                                        st.caption(f"✅ Immagine caricata (ID: {featured_media_id})")
+                            
+                            # Invio post con tutti i metadati
+                            result = client.create_post(
+                                title=title,
+                                content=content,
+                                status=status,
+                                slug=slug if slug else None,
+                                category_ids=selected_cat_ids if selected_cat_ids else None,
+                                tag_ids=tag_ids if tag_ids else None,
+                                featured_media_id=featured_media_id
+                            )
+                            
+                            if 'error' not in result:
+                                post_url = result.get('link', '')
+                                st.success(f"✅ Articolo pubblicato con successo! ID: {result['id']}")
+                                if post_url:
+                                    st.markdown(f"🔗 [Visualizza articolo]({post_url})")
+                                st.balloons()
+                            else:
+                                st.error(f"❌ Errore WordPress: {result.get('message', 'Errore sconosciuto')}")
                     except Exception as e:
                         st.error(f"💥 Errore critico: {str(e)}")
 

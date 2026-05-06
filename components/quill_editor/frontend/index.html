@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quill Editor Component</title>
+    <!-- Quill.js 2.x via CDN -->
+    <link href="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.snow.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background: transparent;
+        }
+
+        /* === WRAPPER PRINCIPALE === */
+        #editor-wrapper {
+            border: 1px solid #d0d0d0;
+            border-radius: 10px;
+            overflow: hidden;
+            background: #fff;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+        }
+
+        /* === BARRA SUPERIORE: TOGGLE VISUALE/HTML === */
+        .mode-bar {
+            display: flex;
+            align-items: center;
+            gap: 0;
+            background: #f5f5f5;
+            border-bottom: 1px solid #d0d0d0;
+            padding: 6px 10px;
+        }
+        .mode-btn {
+            padding: 6px 16px;
+            border: 1px solid #ccc;
+            background: #e8e8e8;
+            color: #555;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .mode-btn:first-child {
+            border-radius: 6px 0 0 6px;
+        }
+        .mode-btn:last-child {
+            border-radius: 0 6px 6px 0;
+            border-left: none;
+        }
+        .mode-btn.active {
+            background: #4285f4;
+            color: white;
+            border-color: #3367d6;
+        }
+        .mode-btn:hover:not(.active) {
+            background: #ddd;
+        }
+
+        /* === TOOLBAR QUILL === */
+        .ql-toolbar.ql-snow {
+            border: none;
+            border-bottom: 1px solid #e0e0e0;
+            background: #fafafa;
+        }
+
+        /* === AREA EDITING QUILL === */
+        .ql-container.ql-snow {
+            border: none;
+            font-size: 15px;
+        }
+        .ql-editor {
+            min-height: 280px;
+            max-height: 500px;
+            overflow-y: auto;
+            color: #333;
+            line-height: 1.7;
+            padding: 16px;
+        }
+        .ql-editor p {
+            margin-bottom: 0.8em;
+        }
+        .ql-editor.ql-blank::before {
+            color: #aaa;
+            font-style: italic;
+        }
+
+        /* === IMMAGINI NELL'EDITOR === */
+        .ql-editor img {
+            cursor: pointer;
+            max-width: 100%;
+            transition: outline 0.15s ease;
+            vertical-align: bottom;
+        }
+        .ql-editor img:hover {
+            outline: 2px solid rgba(66, 133, 244, 0.4);
+        }
+        .ql-editor img.img-selected {
+            outline: 2px solid #4285f4;
+        }
+        /* Classi di allineamento immagini */
+        .ql-editor img.img-align-left {
+            float: left;
+            margin: 0 16px 10px 0;
+        }
+        .ql-editor img.img-align-center {
+            display: block;
+            margin: 10px auto;
+            float: none;
+        }
+        .ql-editor img.img-align-right {
+            float: right;
+            margin: 0 0 10px 16px;
+        }
+
+        /* === OVERLAY RESIZE IMMAGINI === */
+        #img-overlay {
+            position: absolute;
+            border: 2px solid #4285f4;
+            pointer-events: none;
+            z-index: 100;
+            display: none;
+        }
+        .resize-handle {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            background: #4285f4;
+            border: 1px solid #fff;
+            border-radius: 2px;
+            pointer-events: all;
+            z-index: 101;
+        }
+        .resize-handle.nw { top: -5px; left: -5px; cursor: nw-resize; }
+        .resize-handle.ne { top: -5px; right: -5px; cursor: ne-resize; }
+        .resize-handle.sw { bottom: -5px; left: -5px; cursor: sw-resize; }
+        .resize-handle.se { bottom: -5px; right: -5px; cursor: se-resize; }
+        .resize-handle.n  { top: -5px; left: 50%; transform: translateX(-50%); cursor: n-resize; }
+        .resize-handle.s  { bottom: -5px; left: 50%; transform: translateX(-50%); cursor: s-resize; }
+        .resize-handle.w  { left: -5px; top: 50%; transform: translateY(-50%); cursor: w-resize; }
+        .resize-handle.e  { right: -5px; top: 50%; transform: translateY(-50%); cursor: e-resize; }
+
+        /* === TOOLBAR CONTESTUALE IMMAGINE === */
+        #img-toolbar {
+            position: absolute;
+            display: none;
+            z-index: 102;
+            background: #2c2c2c;
+            border-radius: 8px;
+            padding: 4px 6px;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.25);
+            gap: 2px;
+            flex-wrap: nowrap;
+            align-items: center;
+        }
+        #img-toolbar.visible {
+            display: flex;
+        }
+        #img-toolbar button {
+            background: transparent;
+            border: none;
+            color: #ddd;
+            font-size: 13px;
+            padding: 5px 8px;
+            cursor: pointer;
+            border-radius: 4px;
+            transition: background 0.12s;
+            white-space: nowrap;
+        }
+        #img-toolbar button:hover {
+            background: rgba(255,255,255,0.15);
+            color: #fff;
+        }
+        #img-toolbar button.active {
+            background: #4285f4;
+            color: #fff;
+        }
+        #img-toolbar .tb-divider {
+            width: 1px;
+            height: 20px;
+            background: rgba(255,255,255,0.2);
+            margin: 0 4px;
+        }
+        #img-toolbar .size-info {
+            color: #999;
+            font-size: 11px;
+            padding: 0 6px;
+            min-width: 70px;
+            text-align: center;
+        }
+
+        /* === TEXTAREA HTML === */
+        #html-editor {
+            display: none;
+            width: 100%;
+            min-height: 280px;
+            max-height: 500px;
+            padding: 16px;
+            border: none;
+            outline: none;
+            font-family: "Fira Code", "Consolas", "Monaco", monospace;
+            font-size: 13px;
+            line-height: 1.6;
+            color: #e0e0e0;
+            background: #1e1e2e;
+            resize: vertical;
+            tab-size: 2;
+        }
+
+        /* === BARRA DI STATO === */
+        .status-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 6px 12px;
+            background: #f5f5f5;
+            border-top: 1px solid #d0d0d0;
+            font-size: 11px;
+            color: #888;
+        }
+        .status-dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #4CAF50;
+            margin-right: 6px;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+    </style>
+</head>
+<body>
+    <div id="editor-wrapper">
+        <!-- Toggle Visuale / HTML -->
+        <div class="mode-bar">
+            <button class="mode-btn active" id="btn-visual" onclick="switchMode('visual')">👁️ Visuale</button>
+            <button class="mode-btn" id="btn-html" onclick="switchMode('html')">🖥️ HTML</button>
+        </div>
+
+        <!-- Toolbar Quill (visibile solo in modalità visuale) -->
+        <div id="toolbar">
+            <span class="ql-formats">
+                <button class="ql-bold"></button>
+                <button class="ql-italic"></button>
+                <button class="ql-underline"></button>
+                <button class="ql-strike"></button>
+            </span>
+            <span class="ql-formats">
+                <button class="ql-header" value="2"></button>
+                <button class="ql-header" value="3"></button>
+                <button class="ql-blockquote"></button>
+                <button class="ql-code-block"></button>
+            </span>
+            <span class="ql-formats">
+                <button class="ql-list" value="ordered"></button>
+                <button class="ql-list" value="bullet"></button>
+            </span>
+            <span class="ql-formats">
+                <button class="ql-link"></button>
+                <button class="ql-image"></button>
+            </span>
+            <span class="ql-formats">
+                <button class="ql-clean"></button>
+            </span>
+        </div>
+
+        <!-- Editor visuale Quill -->
+        <div id="editor"></div>
+
+        <!-- Editor HTML raw (nascosto di default) -->
+        <textarea id="html-editor" spellcheck="false"></textarea>
+
+        <!-- Overlay per resize immagini -->
+        <div id="img-overlay">
+            <div class="resize-handle nw" data-dir="nw"></div>
+            <div class="resize-handle n"  data-dir="n"></div>
+            <div class="resize-handle ne" data-dir="ne"></div>
+            <div class="resize-handle w"  data-dir="w"></div>
+            <div class="resize-handle e"  data-dir="e"></div>
+            <div class="resize-handle sw" data-dir="sw"></div>
+            <div class="resize-handle s"  data-dir="s"></div>
+            <div class="resize-handle se" data-dir="se"></div>
+        </div>
+
+        <!-- Toolbar contestuale per immagine selezionata -->
+        <div id="img-toolbar">
+            <button onclick="alignImage('left')" title="Allinea a sinistra" id="tb-align-left">⬅️</button>
+            <button onclick="alignImage('center')" title="Centra" id="tb-align-center">↔️</button>
+            <button onclick="alignImage('right')" title="Allinea a destra" id="tb-align-right">➡️</button>
+            <div class="tb-divider"></div>
+            <button onclick="resizeImagePercent(25)" title="25%">25%</button>
+            <button onclick="resizeImagePercent(50)" title="50%">50%</button>
+            <button onclick="resizeImagePercent(75)" title="75%">75%</button>
+            <button onclick="resizeImagePercent(100)" title="100%">100%</button>
+            <div class="tb-divider"></div>
+            <span class="size-info" id="img-size-info">-</span>
+            <div class="tb-divider"></div>
+            <button onclick="deleteSelectedImage()" title="Elimina immagine">🗑️</button>
+        </div>
+
+        <!-- Barra di stato -->
+        <div class="status-bar">
+            <span><span class="status-dot"></span>Sincronizzato con Streamlit</span>
+            <span id="char-count">0 caratteri</span>
+        </div>
+    </div>
+
+    <script>
+        // ============================================
+        // COMUNICAZIONE STREAMLIT (low-level postMessage)
+        // ============================================
+        function sendMessageToStreamlit(type, data) {
+            const outData = Object.assign({
+                isStreamlitMessage: true,
+                type: type,
+            }, data);
+            window.parent.postMessage(outData, "*");
+        }
+
+        function setComponentReady() {
+            sendMessageToStreamlit("streamlit:componentReady", { apiVersion: 1 });
+        }
+
+        function setFrameHeight(height) {
+            sendMessageToStreamlit("streamlit:setFrameHeight", { height: height });
+        }
+
+        function setComponentValue(value) {
+            sendMessageToStreamlit("streamlit:setComponentValue", { value: value });
+        }
+
+        // ============================================
+        // INIZIALIZZAZIONE QUILL
+        // ============================================
+        let currentMode = 'visual';
+        let suppressSync = false;
+
+        const quill = new Quill('#editor', {
+            modules: {
+                toolbar: '#toolbar'
+            },
+            theme: 'snow',
+            placeholder: 'Scrivi il tuo articolo qui...'
+        });
+
+        const htmlEditor = document.getElementById('html-editor');
+        const charCount = document.getElementById('char-count');
+
+        // Quando il contenuto di Quill cambia → invia a Streamlit
+        quill.on('text-change', () => {
+            if (suppressSync) return;
+            const html = quill.root.innerHTML;
+            updateCharCount();
+            setComponentValue(html);
+        });
+
+        // Quando il contenuto della textarea HTML cambia → sync con Quill
+        htmlEditor.addEventListener('input', () => {
+            if (suppressSync) return;
+            const html = htmlEditor.value;
+            suppressSync = true;
+            quill.root.innerHTML = html;
+            suppressSync = false;
+            updateCharCount();
+            setComponentValue(html);
+        });
+
+        // ============================================
+        // SWITCH VISUALE / HTML
+        // ============================================
+        function switchMode(mode) {
+            currentMode = mode;
+            const btnVisual = document.getElementById('btn-visual');
+            const btnHtml = document.getElementById('btn-html');
+            const toolbar = document.getElementById('toolbar');
+            const editorContainer = document.querySelector('.ql-container');
+
+            // Deseleziona immagine quando si cambia modalità
+            deselectImage();
+
+            if (mode === 'visual') {
+                btnVisual.classList.add('active');
+                btnHtml.classList.remove('active');
+                toolbar.style.display = '';
+                editorContainer.style.display = '';
+                htmlEditor.style.display = 'none';
+
+                suppressSync = true;
+                quill.root.innerHTML = htmlEditor.value;
+                suppressSync = false;
+            } else {
+                btnVisual.classList.remove('active');
+                btnHtml.classList.add('active');
+                toolbar.style.display = 'none';
+                editorContainer.style.display = 'none';
+                htmlEditor.style.display = 'block';
+
+                suppressSync = true;
+                htmlEditor.value = formatHTML(quill.root.innerHTML);
+                suppressSync = false;
+            }
+            adjustFrameHeight();
+        }
+
+        // ============================================
+        // IMAGE RESIZE & MOVE SYSTEM
+        // ============================================
+        let selectedImg = null;
+        let isResizing = false;
+        let isDragging = false;
+        let resizeDir = '';
+        let startX, startY, startW, startH, startLeft, startTop;
+        let imgNaturalW = 0;
+
+        const imgOverlay = document.getElementById('img-overlay');
+        const imgToolbar = document.getElementById('img-toolbar');
+        const imgSizeInfo = document.getElementById('img-size-info');
+        const editorEl = document.querySelector('.ql-editor');
+
+        // --- Click su immagine nell'editor ---
+        editorEl.addEventListener('click', (e) => {
+            if (e.target.tagName === 'IMG') {
+                e.preventDefault();
+                e.stopPropagation();
+                selectImage(e.target);
+            } else {
+                deselectImage();
+            }
+        });
+
+        // --- Click fuori dall'editor deseleziona ---
+        document.addEventListener('click', (e) => {
+            if (!e.target.closest('.ql-editor') && 
+                !e.target.closest('#img-overlay') && 
+                !e.target.closest('#img-toolbar')) {
+                deselectImage();
+            }
+        });
+
+        function selectImage(img) {
+            // Deseleziona precedente
+            if (selectedImg) {
+                selectedImg.classList.remove('img-selected');
+            }
+
+            selectedImg = img;
+            selectedImg.classList.add('img-selected');
+            imgNaturalW = img.naturalWidth || img.width;
+
+            positionOverlay();
+            updateAlignButtons();
+            updateSizeInfo();
+
+            imgOverlay.style.display = 'block';
+            imgToolbar.classList.add('visible');
+        }
+
+        function deselectImage() {
+            if (selectedImg) {
+                selectedImg.classList.remove('img-selected');
+            }
+            selectedImg = null;
+            imgOverlay.style.display = 'none';
+            imgToolbar.classList.remove('visible');
+        }
+
+        function positionOverlay() {
+            if (!selectedImg) return;
+
+            const editorRect = editorEl.getBoundingClientRect();
+            const imgRect = selectedImg.getBoundingClientRect();
+            const wrapperRect = document.getElementById('editor-wrapper').getBoundingClientRect();
+
+            // Posizione overlay relativa al wrapper
+            const top = imgRect.top - wrapperRect.top;
+            const left = imgRect.left - wrapperRect.left;
+
+            imgOverlay.style.top = top + 'px';
+            imgOverlay.style.left = left + 'px';
+            imgOverlay.style.width = imgRect.width + 'px';
+            imgOverlay.style.height = imgRect.height + 'px';
+
+            // Toolbar sopra l'immagine, centrata
+            const tbWidth = 420;
+            let tbLeft = left + (imgRect.width / 2) - (tbWidth / 2);
+            tbLeft = Math.max(4, Math.min(tbLeft, wrapperRect.width - tbWidth - 4));
+            let tbTop = top - 42;
+            if (tbTop < 0) tbTop = top + imgRect.height + 6;
+
+            imgToolbar.style.left = tbLeft + 'px';
+            imgToolbar.style.top = tbTop + 'px';
+        }
+
+        // --- RESIZE con handle ---
+        document.querySelectorAll('.resize-handle').forEach(handle => {
+            handle.addEventListener('mousedown', (e) => {
+                if (!selectedImg) return;
+                e.preventDefault();
+                e.stopPropagation();
+
+                isResizing = true;
+                resizeDir = handle.dataset.dir;
+                startX = e.clientX;
+                startY = e.clientY;
+                startW = selectedImg.offsetWidth;
+                startH = selectedImg.offsetHeight;
+
+                document.addEventListener('mousemove', onResizeMove);
+                document.addEventListener('mouseup', onResizeEnd);
+            });
+        });
+
+        function onResizeMove(e) {
+            if (!isResizing || !selectedImg) return;
+
+            const dx = e.clientX - startX;
+            const dy = e.clientY - startY;
+            let newW = startW;
+            let newH = startH;
+            const ratio = startW / startH;
+
+            switch (resizeDir) {
+                case 'se':
+                    newW = Math.max(50, startW + dx);
+                    newH = newW / ratio;
+                    break;
+                case 'sw':
+                    newW = Math.max(50, startW - dx);
+                    newH = newW / ratio;
+                    break;
+                case 'ne':
+                    newW = Math.max(50, startW + dx);
+                    newH = newW / ratio;
+                    break;
+                case 'nw':
+                    newW = Math.max(50, startW - dx);
+                    newH = newW / ratio;
+                    break;
+                case 'e':
+                    newW = Math.max(50, startW + dx);
+                    newH = newW / ratio;
+                    break;
+                case 'w':
+                    newW = Math.max(50, startW - dx);
+                    newH = newW / ratio;
+                    break;
+                case 'n':
+                    newH = Math.max(40, startH - dy);
+                    newW = newH * ratio;
+                    break;
+                case 's':
+                    newH = Math.max(40, startH + dy);
+                    newW = newH * ratio;
+                    break;
+            }
+
+            // Limita alla larghezza dell'editor
+            const maxW = editorEl.clientWidth - 32;
+            if (newW > maxW) {
+                newW = maxW;
+                newH = newW / ratio;
+            }
+
+            selectedImg.style.width = Math.round(newW) + 'px';
+            selectedImg.style.height = 'auto';
+            selectedImg.setAttribute('width', Math.round(newW));
+            selectedImg.removeAttribute('height');
+
+            positionOverlay();
+            updateSizeInfo();
+        }
+
+        function onResizeEnd() {
+            isResizing = false;
+            document.removeEventListener('mousemove', onResizeMove);
+            document.removeEventListener('mouseup', onResizeEnd);
+
+            // Notifica Quill del cambio
+            notifyContentChange();
+            positionOverlay();
+        }
+
+        // --- DRAG per spostare l'immagine ---
+        editorEl.addEventListener('mousedown', (e) => {
+            if (e.target.tagName === 'IMG' && e.target === selectedImg && !isResizing) {
+                // Controlla che non si stia cliccando su un handle di resize
+                if (e.target.closest('.resize-handle')) return;
+                
+                e.preventDefault();
+                isDragging = true;
+                startX = e.clientX;
+                startY = e.clientY;
+
+                // Crea un indicatore di drop
+                selectedImg.style.opacity = '0.5';
+
+                document.addEventListener('mousemove', onDragMove);
+                document.addEventListener('mouseup', onDragEnd);
+            }
+        });
+
+        function onDragMove(e) {
+            if (!isDragging || !selectedImg) return;
+            // Visual feedback durante il drag
+            selectedImg.style.opacity = '0.4';
+        }
+
+        function onDragEnd(e) {
+            if (!isDragging || !selectedImg) return;
+            isDragging = false;
+            selectedImg.style.opacity = '1';
+
+            document.removeEventListener('mousemove', onDragMove);
+            document.removeEventListener('mouseup', onDragEnd);
+
+            // Trova la posizione di drop nel testo
+            const dropTarget = document.elementFromPoint(e.clientX, e.clientY);
+            if (dropTarget && dropTarget !== selectedImg && editorEl.contains(dropTarget)) {
+                // Sposta l'immagine nel punto di drop
+                const range = document.caretRangeFromPoint(e.clientX, e.clientY);
+                if (range) {
+                    const imgClone = selectedImg.cloneNode(true);
+                    selectedImg.remove();
+                    range.insertNode(imgClone);
+                    selectedImg = imgClone;
+                    selectedImg.classList.add('img-selected');
+                    
+                    notifyContentChange();
+                    setTimeout(() => positionOverlay(), 50);
+                }
+            }
+        }
+
+        // --- ALLINEAMENTO ---
+        function alignImage(alignment) {
+            if (!selectedImg) return;
+
+            // Rimuovi classi di allineamento precedenti
+            selectedImg.classList.remove('img-align-left', 'img-align-center', 'img-align-right');
+            selectedImg.style.float = '';
+            selectedImg.style.display = '';
+            selectedImg.style.margin = '';
+
+            switch (alignment) {
+                case 'left':
+                    selectedImg.classList.add('img-align-left');
+                    break;
+                case 'center':
+                    selectedImg.classList.add('img-align-center');
+                    break;
+                case 'right':
+                    selectedImg.classList.add('img-align-right');
+                    break;
+            }
+
+            updateAlignButtons();
+            notifyContentChange();
+            setTimeout(() => positionOverlay(), 50);
+        }
+
+        function updateAlignButtons() {
+            if (!selectedImg) return;
+            document.getElementById('tb-align-left').classList.toggle('active', 
+                selectedImg.classList.contains('img-align-left'));
+            document.getElementById('tb-align-center').classList.toggle('active', 
+                selectedImg.classList.contains('img-align-center'));
+            document.getElementById('tb-align-right').classList.toggle('active', 
+                selectedImg.classList.contains('img-align-right'));
+        }
+
+        // --- RESIZE PERCENTUALE ---
+        function resizeImagePercent(percent) {
+            if (!selectedImg) return;
+
+            const editorWidth = editorEl.clientWidth - 32;
+            const newWidth = Math.round(editorWidth * (percent / 100));
+
+            selectedImg.style.width = newWidth + 'px';
+            selectedImg.style.height = 'auto';
+            selectedImg.setAttribute('width', newWidth);
+            selectedImg.removeAttribute('height');
+
+            updateSizeInfo();
+            notifyContentChange();
+            setTimeout(() => positionOverlay(), 50);
+        }
+
+        // --- INFO DIMENSIONI ---
+        function updateSizeInfo() {
+            if (!selectedImg) return;
+            const w = selectedImg.offsetWidth;
+            const h = selectedImg.offsetHeight;
+            imgSizeInfo.textContent = `${w}×${h}`;
+        }
+
+        // --- ELIMINA IMMAGINE ---
+        function deleteSelectedImage() {
+            if (!selectedImg) return;
+            selectedImg.remove();
+            deselectImage();
+            notifyContentChange();
+        }
+
+        // --- Notifica cambio contenuto a Quill e Streamlit ---
+        function notifyContentChange() {
+            const html = quill.root.innerHTML;
+            setComponentValue(html);
+        }
+
+        // --- Aggiorna overlay su scroll dell'editor ---
+        editorEl.addEventListener('scroll', () => {
+            if (selectedImg) {
+                positionOverlay();
+            }
+        });
+
+        // Aggiorna overlay su resize della finestra
+        window.addEventListener('resize', () => {
+            if (selectedImg) {
+                positionOverlay();
+            }
+        });
+
+        // ============================================
+        // UTILITY
+        // ============================================
+        function updateCharCount() {
+            const text = quill.getText().trim();
+            const count = text.length;
+            charCount.textContent = `${count} caratter${count === 1 ? 'e' : 'i'}`;
+        }
+
+        function formatHTML(html) {
+            if (!html || html === '<p><br></p>') return '';
+            return html
+                .replace(/></g, '>\n<')
+                .replace(/\n{3,}/g, '\n\n');
+        }
+
+        function adjustFrameHeight() {
+            const wrapper = document.getElementById('editor-wrapper');
+            const height = Math.max(wrapper.offsetHeight + 20, 420);
+            setFrameHeight(height);
+        }
+
+        // ============================================
+        // RICEZIONE MESSAGGI DA STREAMLIT
+        // ============================================
+        window.addEventListener("message", (event) => {
+            if (event.data.type === "streamlit:render") {
+                const args = event.data.args;
+                if (args && args.placeholder) {
+                    quill.root.dataset.placeholder = args.placeholder;
+                }
+                adjustFrameHeight();
+            }
+        });
+
+        // ============================================
+        // AVVIO
+        // ============================================
+        setComponentReady();
+        adjustFrameHeight();
+    </script>
+</body>
+</html>
