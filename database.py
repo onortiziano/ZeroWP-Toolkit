@@ -1,14 +1,17 @@
 import sqlite3
 import base64
 import os
+import security
 
 # Determina il percorso del database rispetto alla posizione di questo file
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_NAME = os.path.join(SCRIPT_DIR, "app_data.db")
 
 def get_connection():
-    """Crea o restituisce una connessione al database SQLite."""
-    return sqlite3.connect(DB_NAME)
+    """Crea o restituisce una connessione al database SQLite con row_factory impostata su Row."""
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row  # <--- Fondamentale per accedere ai dati tramite nome colonna
+    return conn
 
 def calculate_auth_token(username, app_password):
     """
@@ -22,98 +25,74 @@ def init_db():
     """Inizializza il database creando le tabelle necessarie."""
     with get_connection() as conn:
         cursor = conn.cursor()
-        # Tabella siti per credenziali WordPress
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS sites (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 site_name TEXT NOT NULL UNIQUE,
+                blog_url TEXT NOT NULL,
                 username TEXT NOT NULL,
                 app_password TEXT NOT NULL,
-                blog_url TEXT NOT NULL,
-                auth_token TEXT,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
-        # Tabella bozze per l'editor Tiptap
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS drafts (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                content TEXT,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                auth_token TEXT NOT NULL
             )
         """)
         conn.commit()
 
-def save_site(site_name, username, app_password, blog_url):
+def save_site(site_name, blog_url, username, app_password):
     """
-    Salva o aggiorna le credenziali di un sito specifico.
+    Salva un sito crittografando la password e il token.
     """
-    auth_token = calculate_auth_token(username, app_password)
+    token = calculate_auth_token(username, app_password)
+    
+    # Crittografia
+    encrypted_pw = security.encrypt(app_password)
+    encrypted_token = security.encrypt(token)
     
     with get_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
-            INSERT INTO sites (site_name, username, app_password, blog_url, auth_token) 
-            VALUES (?, ?, ?, ?, ?) 
-            ON CONFLICT(site_name) DO UPDATE SET 
-                username=excluded.username, 
-                app_password=excluded.app_password, 
-                blog_url=excluded.blog_url, 
-                auth_token=excluded.auth_token, 
-                updated_at=CURRENT_TIMESTAMP
-        """, (site_name, username, app_password, blog_url, auth_token))
+            INSERT OR REPLACE INTO sites (site_name, blog_url, username, app_password, auth_token)
+            VALUES (?, ?, ?, ?, ?)
+        """, (site_name, blog_url, username, encrypted_pw, encrypted_token))
         conn.commit()
 
 def get_all_sites():
-    """
-    Recupera l'elenco di tutti i siti salvati.
-    """
+    """Recupera tutti i siti registrati."""
     with get_connection() as conn:
-        conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
-        cursor.execute("SELECT id, site_name FROM sites")
+        cursor.execute("SELECT * FROM sites")
         return cursor.fetchall()
 
 def get_site_credentials(site_id):
     """
-    Recupera le credenziali di un sito specifico tramite ID.
+    Recupera le credenziali di un sito, decrittografandole prima di restituirle.
     """
     with get_connection() as conn:
-        conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
         cursor.execute("SELECT * FROM sites WHERE id = ?", (site_id,))
-        return cursor.fetchone()
-
-def delete_site(site_id):
-    """
-    Elimina un sito specifico dal database.
-    """
-    with get_connection() as conn:
-        cursor = conn.cursor()
-        cursor.execute("DELETE FROM sites WHERE id = ?", (site_id,))
-        conn.commit()
-        return cursor.rowcount
-
-def save_draft(content):
-    """
-    Salva il contenuto di una bozza nel database.
-    """
-    with get_connection() as conn:
-        cursor = conn.cursor()
-        cursor.execute("INSERT INTO drafts (content) VALUES (?)", (content,))
-        conn.commit()
-        return cursor.lastrowid
-
-def get_latest_draft():
-    """
-    Recupera l'ultima bozza salvata.
-    """
-    with get_connection() as conn:
-        conn.row_factory = sqlite3.Row
-        cursor = conn.cursor()
-        cursor.execute("SELECT content FROM drafts ORDER BY updated_at DESC LIMIT 1")
-        return cursor.fetchone()
-
-if __name__ == "__main__":
-    init_db()
-    print("Database multi-sito inizializzato con successo.")
+        site = cursor.fetchone()
+        
+        if site:
+            # Grazie a row_factory = sqlite3.Row, possiamo usare le chiavi stringa
+            try:
+                decrypted_pw = security.decrypt(site['app_password'])
+                decrypted_token = security.decrypt(site['auth_token'])
+                
+                return {
+                    'id': site['id'],
+                    'site_name': site['site_name'],
+                    'blog_url': site['blog_url'],
+                    'username': site['username'],
+                    'app_password': decrypted_pw,
+                    'auth_token': decrypted_token
+                }
+            except Exception as e:
+                print(f"Errore decrittografia per sito {site['site_name']}: {e}")
+                return {
+                    'id': site['id'],
+                    'site_name': site['site_name'],
+                    'blog_url': site['blog_url'],
+                    'username': site['username'],
+                    'app_password': site['app_password'],
+                    'auth_token': site['auth_token']
+                }
+        return None

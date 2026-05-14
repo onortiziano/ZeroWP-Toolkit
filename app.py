@@ -130,7 +130,7 @@ with tab_editor:
             
             if featured_image is not None:
                 image_name = getattr(featured_image, "name", "immagine")
-                st.image(featured_image, caption=f"📷 {image_name}", use_column_width=True)
+                st.image(featured_image, caption=f"📷 {image_name}", use_container_width=True)
 
         # Pulsante Pubblica
         if st.button("🚀 Pubblica Articolo", use_container_width=True):
