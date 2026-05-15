@@ -2,6 +2,7 @@ import streamlit as st
 import database
 from wp_client import WordPressClient
 from components.quill_editor import quill_editor
+from pathlib import Path
 
 # Configurazione Pagina
 st.set_page_config(page_title="ZeroWP-Toolkit", page_icon="🦀", layout="centered")
@@ -122,6 +123,40 @@ with tab_editor:
             
             # --- Immagine in Evidenza ---
             st.markdown("**🖼️ Immagine in Evidenza**")
+            
+            # Recupero impostazioni ottimizzazione
+            image_optimization_enabled = database.get_setting("image_optimization_enabled", "False") == "True"
+            image_quality = int(database.get_setting("image_quality", "80"))
+            image_mode = database.get_setting("image_mode", "compressione_webp")
+
+            # Checkbox per abilitare/disabilitare
+            image_optimization_enabled = st.checkbox(
+                "Abilita Ottimizzazione Immagini (Compressione + ottimizzazione WebP)",
+                value=image_optimization_enabled
+            )
+
+            if image_optimization_enabled:
+                image_quality = st.slider(
+                    "Livello di qualità (solo per JPG)",
+                    min_value=1,
+                    max_value=100,
+                    value=image_quality
+                )
+                image_mode = st.radio(
+                    "Modalità di ottimizzazione",
+                    options=["solo_compressione", "compressione_webp"],
+                    format_func=lambda x: {
+                        "solo_compressione": "Solo compressione (mantieni formato originale)",
+                        "compressione_webp": "Compressione + WebP (formato moderno)"
+                    }[x],
+                    index=1 if image_mode == "compressione_webp" else 0
+                )
+
+            # Salva le impostazioni ogni volta che cambiano
+            database.set_setting("image_optimization_enabled", str(image_optimization_enabled))
+            database.set_setting("image_quality", str(image_quality))
+            database.set_setting("image_mode", image_mode)
+
             featured_image = st.file_uploader(
                 "Carica l'immagine in evidenza",
                 type=["jpg", "jpeg", "png", "gif", "webp"],
@@ -160,19 +195,66 @@ with tab_editor:
                                 with st.spinner("Creazione tag..."):
                                     tag_ids = client.resolve_tags(tag_names)
                             
-                            # Upload immagine in evidenza
+                            # --- LOGICA UPLOAD IMMAGINE ---
                             featured_media_id = None
                             if featured_image:
-                                with st.spinner(f"Upload immagine: {featured_image.name}..."):
-                                    media_result = client.upload_media(
-                                        featured_image.getvalue(),
-                                        featured_image.name
-                                    )
-                                    if 'error' in media_result:
-                                        st.warning(f"⚠️ Upload immagine fallito: {media_result.get('message', 'Errore')}")
+                                # 1. Carica l'ORIGINALE su WordPress (per averlo in libreria)
+                                original_media = client.upload_media(
+                                    featured_image.getvalue(),
+                                    featured_image.name
+                                )
+                                
+                                if 'error' in original_media:
+                                    st.warning(f"⚠️ Upload immagine originale fallito: {original_media.get('message', 'Errore')}")
+                                else:
+                                    st.caption(f"✅ Immagine originale salvata in libreria (ID: {original_media['id']})")
+                                    
+                                    # 2. Se l'ottimizzazione è abilitata, processa e carica le versioni ottimizzate
+                                    if image_optimization_enabled:
+                                        from modules.image_optimizer import ImageOptimizer
+                                        optimizer = ImageOptimizer()
+                                        
+                                        # Salva temporaneamente il file caricato
+                                        temp_input = f"/tmp/{featured_image.name}"
+                                        with open(temp_input, "wb") as f:
+                                            f.write(featured_image.getvalue())
+                                        
+                                        # Ottimizza
+                                        optimized_files = optimizer.optimize(
+                                            temp_input,
+                                            quality=image_quality,
+                                            mode=image_mode
+                                        )
+                                        
+                                        if optimized_files:
+                                            # Carica la versione ottimizzata (JPG/PNG)
+                                            if optimized_files['optimized']:
+                                                with open(optimized_files['optimized'], "rb") as f:
+                                                    opt_media = client.upload_media(
+                                                        f.read(),
+                                                        optimized_files['optimized'].name
+                                                    )
+                                                    if 'error' not in opt_media:
+                                                        featured_media_id = opt_media['id']
+                                                        st.caption(f"✅ Versione ottimizzata caricata (ID: {featured_media_id})")
+                                            
+                                            # Carica la versione WebP (se generata)
+                                            if optimized_files['webp']:
+                                                with open(optimized_files['webp'], "rb") as f:
+                                                    webp_media = client.upload_media(
+                                                        f.read(),
+                                                        optimized_files['webp'].name
+                                                    )
+                                                    if 'error' not in webp_media:
+                                                        # Se abbiamo caricato WebP, lo usiamo come featured image
+                                                        featured_media_id = webp_media['id']
+                                                        st.caption(f"✅ Versione WebP caricata (ID: {webp_media['id']})")
+                                            
+                                            # Pulizia
+                                            optimizer.cleanup(Path(temp_input).stem)
                                     else:
-                                        featured_media_id = media_result['id']
-                                        st.caption(f"✅ Immagine caricata (ID: {featured_media_id})")
+                                        # Se l'ottimizzazione è disabilitata, usa l'originale come featured image
+                                        featured_media_id = original_media['id']
                             
                             # Invio post con tutti i metadati
                             result = client.create_post(
@@ -212,7 +294,7 @@ with tab_sites:
         
         if submit_site:
             if s_name and s_url and s_user and s_pass:
-                database.save_site(s_name, s_user, s_pass, s_url)
+                database.save_site(s_name, s_url, s_user, s_pass)
                 st.success(f"Sito '{s_name}' salvato correttamente!")
                 st.rerun()
             else:
@@ -234,4 +316,3 @@ with tab_sites:
             with col2:
                 if st.button("Elimina", key=f"del_{site['id']}"):
                     database.delete_site(site['id'])
-                    st.rerun()

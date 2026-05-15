@@ -35,6 +35,13 @@ def init_db():
                 auth_token TEXT NOT NULL
             )
         """)
+        # Tabella per le impostazioni persistenti
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT
+            )
+        """)
         conn.commit()
 
 def save_site(site_name, blog_url, username, app_password):
@@ -72,7 +79,6 @@ def get_site_credentials(site_id):
         site = cursor.fetchone()
         
         if site:
-            # Grazie a row_factory = sqlite3.Row, possiamo usare le chiavi stringa
             try:
                 decrypted_pw = security.decrypt(site['app_password'])
                 decrypted_token = security.decrypt(site['auth_token'])
@@ -96,3 +102,20 @@ def get_site_credentials(site_id):
                     'auth_token': site['auth_token']
                 }
         return None
+
+def get_setting(key, default=None):
+    """Recupera un'impostazione dal database."""
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT value FROM settings WHERE key = ?", (key,))
+        row = cursor.fetchone()
+        if row:
+            return row['value']
+        return default
+
+def set_setting(key, value):
+    """Salva un'impostazione nel database."""
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, str(value)))
+        conn.commit()
