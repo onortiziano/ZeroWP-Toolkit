@@ -1,13 +1,23 @@
 import streamlit as st
 import database
+import logging
 from wp_client import WordPressClient
 from components.quill_editor import quill_editor
+
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 # Configurazione Pagina
 st.set_page_config(page_title="ZeroWP-Toolkit", page_icon="🦀", layout="centered")
 
 # Inizializzazione Database
-database.init_db()
+try:
+    database.init_db()
+except Exception as e:
+    logger.error(f"Errore inizializzazione database: {e}")
+    st.error("❌ Errore inizializzazione database. Contatta l'amministratore.")
+    st.stop()
 
 st.title("🦀 ZeroWP-Toolkit")
 st.markdown("L'interfaccia snella per i tuoi blog WordPress.")
@@ -20,7 +30,12 @@ with tab_editor:
     st.header("Crea nuovo articolo")
     
     # Recupero siti per il dropdown
-    sites = database.get_all_sites()
+    try:
+        sites = database.get_all_sites()
+    except Exception as e:
+        logger.error(f"Errore recupero siti: {e}")
+        st.error("❌ Errore nel recupero dei siti")
+        sites = []
     
     if not sites:
         st.warning("⚠️ Nessun sito configurato. Vai alla tab 'Gestione Siti' per aggiungerne uno!")
@@ -47,8 +62,16 @@ with tab_editor:
         # Metadati in un expander
         with st.expander("⚙️ Impostazioni Avanzate"):
             # --- Stato del post ---
-            status = st.selectbox("Stato del post", options=["publish", "draft", "pending"], 
-                                    format_func=lambda x: {"publish": "Pubblicato", "draft": "Bozza", "pending": "In attesa"}[x])
+            status_options = {
+                "publish": "Pubblicato",
+                "draft": "Bozza",
+                "pending": "In attesa"
+            }
+            status = st.selectbox(
+                "Stato del post",
+                options=list(status_options.keys()),
+                format_func=lambda x: status_options[x]
+            )
             
             st.divider()
             
@@ -65,24 +88,31 @@ with tab_editor:
             st.markdown("**📂 Categorie**")
             
             # Recupero credenziali per le API
-            creds = database.get_site_credentials(selected_site_id)
             wp_categories = []
             wp_tags_existing = []
+            client_preview = None
             
-            if creds:
-                client_preview = WordPressClient(creds)
-                
-                # Fetch categorie
-                try:
-                    wp_categories = client_preview.get_categories()
-                except Exception:
-                    wp_categories = []
-                
-                # Fetch tag esistenti
-                try:
-                    wp_tags_existing = client_preview.get_tags()
-                except Exception:
-                    wp_tags_existing = []
+            try:
+                creds = database.get_site_credentials(selected_site_id)
+                if creds:
+                    client_preview = WordPressClient(creds)
+                    
+                    # Fetch categorie
+                    try:
+                        wp_categories = client_preview.get_categories()
+                    except Exception as e:
+                        logger.warning(f"Errore recupero categorie: {e}")
+                        wp_categories = []
+                    
+                    # Fetch tag esistenti
+                    try:
+                        wp_tags_existing = client_preview.get_tags()
+                    except Exception as e:
+                        logger.warning(f"Errore recupero tag: {e}")
+                        wp_tags_existing = []
+            except Exception as e:
+                logger.error(f"Errore recupero credenziali: {e}")
+                st.error("⚠️ Impossibile recuperare le credenziali del sito")
             
             if wp_categories:
                 cat_options = {cat['name']: cat['id'] for cat in wp_categories}
@@ -144,57 +174,67 @@ with tab_editor:
                         if not creds:
                             st.error("❌ Credenziali non trovate per il sito selezionato. Riconfiguralo nella tab 'Gestione Siti'.")
                         else:
-                            client = WordPressClient(creds)
-                            
-                            # Resolve categorie (crea quelle nuove)
-                            if new_cats_input:
-                                new_cat_names = [c.strip() for c in new_cats_input.split(',') if c.strip()]
-                                with st.spinner("Creazione categorie..."):
-                                    new_cat_ids = client.resolve_categories(new_cat_names)
-                                    selected_cat_ids.extend(new_cat_ids)
-                            
-                            # Resolve tag (crea quelli nuovi automaticamente)
-                            tag_ids = []
-                            if tags_input:
-                                tag_names = [t.strip() for t in tags_input.split(',') if t.strip()]
-                                with st.spinner("Creazione tag..."):
-                                    tag_ids = client.resolve_tags(tag_names)
-                            
-                            # Upload immagine in evidenza
-                            featured_media_id = None
-                            if featured_image:
-                                with st.spinner(f"Upload immagine: {featured_image.name}..."):
-                                    media_result = client.upload_media(
-                                        featured_image.getvalue(),
-                                        featured_image.name
-                                    )
-                                    if 'error' in media_result:
-                                        st.warning(f"⚠️ Upload immagine fallito: {media_result.get('message', 'Errore')}")
-                                    else:
-                                        featured_media_id = media_result['id']
-                                        st.caption(f"✅ Immagine caricata (ID: {featured_media_id})")
-                            
-                            # Invio post con tutti i metadati
-                            result = client.create_post(
-                                title=title,
-                                content=content,
-                                status=status,
-                                slug=slug if slug else None,
-                                category_ids=selected_cat_ids if selected_cat_ids else None,
-                                tag_ids=tag_ids if tag_ids else None,
-                                featured_media_id=featured_media_id
-                            )
-                            
-                            if 'error' not in result:
-                                post_url = result.get('link', '')
-                                st.success(f"✅ Articolo pubblicato con successo! ID: {result['id']}")
-                                if post_url:
-                                    st.markdown(f"🔗 [Visualizza articolo]({post_url})")
-                                st.balloons()
+                            try:
+                                client = WordPressClient(creds)
+                            except ValueError as e:
+                                logger.error(f"Errore creazione client: {e}")
+                                st.error(f"❌ Errore di configurazione: {e}")
                             else:
-                                st.error(f"❌ Errore WordPress: {result.get('message', 'Errore sconosciuto')}")
+                                # Resolve categorie (crea quelle nuove)
+                                new_cat_ids = []
+                                if new_cats_input:
+                                    new_cat_names = [c.strip() for c in new_cats_input.split(',') if c.strip()]
+                                    if new_cat_names:
+                                        with st.spinner("Creazione categorie..."):
+                                            new_cat_ids = client.resolve_categories(new_cat_names)
+                                            selected_cat_ids.extend(new_cat_ids)
+                                
+                                # Resolve tag (crea quelli nuovi automaticamente)
+                                tag_ids = []
+                                if tags_input:
+                                    tag_names = [t.strip() for t in tags_input.split(',') if t.strip()]
+                                    if tag_names:
+                                        with st.spinner("Creazione tag..."):
+                                            tag_ids = client.resolve_tags(tag_names)
+                                
+                                # Upload immagine in evidenza
+                                featured_media_id = None
+                                if featured_image:
+                                    with st.spinner(f"Upload immagine: {featured_image.name}..."):
+                                        media_result = client.upload_media(
+                                            featured_image.getvalue(),
+                                            featured_image.name
+                                        )
+                                        if 'error' in media_result:
+                                            st.warning(f"⚠️ Upload immagine fallito: {media_result.get('message', 'Errore')}")
+                                        else:
+                                            featured_media_id = media_result['id']
+                                            st.caption(f"✅ Immagine caricata (ID: {featured_media_id})")
+                                
+                                # Invio post con tutti i metadati
+                                result = client.create_post(
+                                    title=title,
+                                    content=content,
+                                    status=status,
+                                    slug=slug if slug else None,
+                                    category_ids=selected_cat_ids if selected_cat_ids else None,
+                                    tag_ids=tag_ids if tag_ids else None,
+                                    featured_media_id=featured_media_id
+                                )
+                                
+                                if 'error' not in result:
+                                    post_url = result.get('link', '')
+                                    st.success(f"✅ Articolo pubblicato con successo! ID: {result['id']}")
+                                    if post_url:
+                                        st.markdown(f"🔗 [Visualizza articolo]({post_url})")
+                                    st.balloons()
+                                    logger.info(f"Post pubblicato: ID {result['id']}")
+                                else:
+                                    st.error(f"❌ Errore WordPress: {result.get('message', 'Errore sconosciuto')}")
+                                    logger.error(f"Errore creazione post: {result.get('message')}")
                     except Exception as e:
                         st.error(f"💥 Errore critico: {str(e)}")
+                        logger.error(f"Errore critico: {e}", exc_info=True)
 
 # --- TAB GESTIONE SITI ---
 with tab_sites:
@@ -203,18 +243,26 @@ with tab_sites:
     # Form per aggiungere sito
     with st.form("add_site_form", clear_on_submit=True):
         st.subheader("Aggiungi/Aggiorna Sito")
-        s_name = st.text_input("Nome Identificativo (es. Blog Personale)")
-        s_url = st.text_input("URL del Blog (es. https://miosito.it)")
-        s_user = st.text_input("Username WordPress")
-        s_pass = st.text_input("App Password", type="password")
+        site_name = st.text_input("Nome Identificativo (es. Blog Personale)")
+        blog_url = st.text_input("URL del Blog (es. https://miosito.it)")
+        wordpress_user = st.text_input("Username WordPress")
+        app_password = st.text_input("App Password", type="password")
         
         submit_site = st.form_submit_button("Salva Sito")
         
         if submit_site:
-            if s_name and s_url and s_user and s_pass:
-                database.save_site(s_name, s_user, s_pass, s_url)
-                st.success(f"Sito '{s_name}' salvato correttamente!")
-                st.rerun()
+            if site_name and blog_url and wordpress_user and app_password:
+                try:
+                    database.save_site(site_name, wordpress_user, app_password, blog_url)
+                    st.success(f"Sito '{site_name}' salvato correttamente!")
+                    logger.info(f"Sito salvato: {site_name}")
+                    st.rerun()
+                except ValueError as e:
+                    st.error(f"❌ Errore validazione: {e}")
+                    logger.warning(f"Errore validazione sito: {e}")
+                except Exception as e:
+                    st.error(f"❌ Errore salvataggio: {e}")
+                    logger.error(f"Errore salvataggio sito: {e}")
             else:
                 st.error("Per favore, compila tutti i campi.")
 
@@ -222,7 +270,12 @@ with tab_sites:
     
     # Lista Siti
     st.subheader("Siti Salvati")
-    current_sites = database.get_all_sites()
+    try:
+        current_sites = database.get_all_sites()
+    except Exception as e:
+        logger.error(f"Errore recupero siti: {e}")
+        st.error("❌ Errore nel recupero dei siti salvati")
+        current_sites = []
     
     if not current_sites:
         st.write("Nessun sito salvato.")
@@ -233,5 +286,11 @@ with tab_sites:
                 st.write(f"**{site['site_name']}**")
             with col2:
                 if st.button("Elimina", key=f"del_{site['id']}"):
-                    database.delete_site(site['id'])
-                    st.rerun()
+                    try:
+                        database.delete_site(site['id'])
+                        st.success(f"Sito '{site['site_name']}' eliminato")
+                        logger.info(f"Sito eliminato: {site['site_name']}")
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"❌ Errore eliminazione: {e}")
+                        logger.error(f"Errore eliminazione sito: {e}")
